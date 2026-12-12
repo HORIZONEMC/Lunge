@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "spearlunge",
+  "version": "${version}",
+  "name": "Spear Lunge",
+  "description": "Left click temporarily switches to your hotbar spear, lunges, and switches back.",
+  "authors": ["You"],
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": {
+    "client": ["com.example.spearlunge.SpearLungeClient"]
+  },
+  "depends": {
+    "fabricloader": ">=0.16.0",
+    "minecraft": "~1.21.11",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}
