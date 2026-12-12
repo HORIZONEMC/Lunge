@@ -1,6 +1,10 @@
 package com.example.spearlunge;
 
+import com.mojang.brigadier.arguments.IntegerArgumentType;
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
+import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
+import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.minecraft.client.MinecraftClient;
@@ -8,6 +12,7 @@ import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.entity.player.PlayerInventory;
 import net.minecraft.item.ItemStack;
 import net.minecraft.registry.Registries;
+import net.minecraft.text.Text;
 import net.minecraft.util.hit.HitResult;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -17,9 +22,7 @@ public class SpearLungeClient implements ClientModInitializer {
 
     private SpearLungeConfig config;
 
-    /** Slot the player was on before we switched; -1 when nothing is pending. */
     private int originalSlot = -1;
-    /** Slot we switched to (the spear). */
     private int spearSlot = -1;
     private int cooldown = 0;
     private boolean attackWasDown = false;
@@ -31,13 +34,46 @@ public class SpearLungeClient implements ClientModInitializer {
         ClientTickEvents.START_CLIENT_TICK.register(this::onStartTick);
         ClientTickEvents.END_CLIENT_TICK.register(this::onEndTick);
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> reset());
+
+        ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) ->
+            dispatcher.register(ClientCommandManager.literal("spearlunge")
+                .executes(ctx -> status(ctx.getSource()))
+                .then(ClientCommandManager.literal("on").executes(ctx -> {
+                    config.enabled = true;
+                    config.save();
+                    return status(ctx.getSource());
+                }))
+                .then(ClientCommandManager.literal("off").executes(ctx -> {
+                    config.enabled = false;
+                    config.save();
+                    return status(ctx.getSource());
+                }))
+                .then(ClientCommandManager.literal("toggle").executes(ctx -> {
+                    config.enabled = !config.enabled;
+                    config.save();
+                    return status(ctx.getSource());
+                }))
+                .then(ClientCommandManager.literal("cooldown")
+                    .then(ClientCommandManager.argument("ticks", IntegerArgumentType.integer(0, 100))
+                        .executes(ctx -> {
+                            config.cooldownTicks = IntegerArgumentType.getInteger(ctx, "ticks");
+                            config.save();
+                            return status(ctx.getSource());
+                        })))
+            ));
+    }
+
+    private int status(FabricClientCommandSource source) {
+        source.sendFeedback(Text.literal("Spear Lunge: " + (config.enabled ? "ON" : "OFF")
+                + " | cooldown: " + config.cooldownTicks + " ticks"));
+        return 1;
     }
 
     private void onStartTick(MinecraftClient client) {
         if (cooldown > 0) cooldown--;
 
         boolean down = client.options.attackKey.isPressed();
-        boolean justPressed = down && !attackWasDown; // rising edge only: holding the button never re-triggers
+        boolean justPressed = down && !attackWasDown;
         attackWasDown = down;
 
         if (!justPressed || originalSlot != -1) return;
@@ -50,7 +86,6 @@ public class SpearLungeClient implements ClientModInitializer {
         PlayerInventory inventory = player.getInventory();
         int current = inventory.getSelectedSlot();
 
-        // Already holding a spear: vanilla handles it, nothing to do.
         if (isSpear(inventory.getStack(current))) return;
 
         if (config.skipWhenTargetingBlocks
@@ -60,10 +95,8 @@ public class SpearLungeClient implements ClientModInitializer {
         }
 
         int slot = findHotbarSpear(inventory);
-        if (slot < 0) return; // no valid spear in hotbar -> do nothing
+        if (slot < 0) return;
 
-        // Switch now. Vanilla's attack handling later in this same tick will use the spear
-        // and sync the selected slot to the server.
         originalSlot = current;
         spearSlot = slot;
         inventory.setSelectedSlot(slot);
@@ -76,7 +109,6 @@ public class SpearLungeClient implements ClientModInitializer {
         ClientPlayerEntity player = client.player;
         if (player != null) {
             PlayerInventory inventory = player.getInventory();
-            // Only restore if the player didn't change slots themselves in the meantime.
             if (inventory.getSelectedSlot() == spearSlot) {
                 inventory.setSelectedSlot(originalSlot);
             }
@@ -103,4 +135,4 @@ public class SpearLungeClient implements ClientModInitializer {
         if (stack.isEmpty()) return false;
         return Registries.ITEM.getId(stack.getItem()).getPath().endsWith("_spear");
     }
-          }
+                                  }
